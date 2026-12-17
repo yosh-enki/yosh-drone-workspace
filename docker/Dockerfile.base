@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 
 ARG CUDA_IMAGE=nvidia/cuda:13.0.3-cudnn-devel-ubuntu24.04
+# hadolint ignore=DL3006
 FROM ${CUDA_IMAGE}
 
 ARG PX4_VERSION=v1.18.0
