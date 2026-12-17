@@ -1,0 +1,36 @@
+# ROS 2 Jazzy <-> Gazebo Harmonic bridge template for PX4 v1.18.0 gz_x500_depth.
+# Matches PX4-gazebo-models OakD-Lite/model.sdf:
+#   - IMX214 RGB camera publishes under /world/<world>/model/<model>/link/camera_link/sensor/IMX214/{image,camera_info}
+#   - StereoOV7251 depth camera publishes /depth_camera and /depth_camera/points
+#
+# start_bridge.sh (and start_sim.sh) substitutes __PX4_WORLD__ and __PX4_MODEL__ into a runtime config file.
+
+- ros_topic_name: "/clock"
+  gz_topic_name: "/clock"
+  ros_type_name: "rosgraph_msgs/msg/Clock"
+  gz_type_name: "gz.msgs.Clock"
+  direction: "GZ_TO_ROS"
+
+- ros_topic_name: "/drone/camera/image_raw"
+  gz_topic_name: "/world/__PX4_WORLD__/model/__PX4_MODEL__/link/camera_link/sensor/IMX214/image"
+  ros_type_name: "sensor_msgs/msg/Image"
+  gz_type_name: "gz.msgs.Image"
+  direction: "GZ_TO_ROS"
+
+- ros_topic_name: "/drone/camera/camera_info"
+  gz_topic_name: "/world/__PX4_WORLD__/model/__PX4_MODEL__/link/camera_link/sensor/IMX214/camera_info"
+  ros_type_name: "sensor_msgs/msg/CameraInfo"
+  gz_type_name: "gz.msgs.CameraInfo"
+  direction: "GZ_TO_ROS"
+
+- ros_topic_name: "/drone/camera/depth"
+  gz_topic_name: "/depth_camera"
+  ros_type_name: "sensor_msgs/msg/Image"
+  gz_type_name: "gz.msgs.Image"
+  direction: "GZ_TO_ROS"
+
+- ros_topic_name: "/drone/camera/points"
+  gz_topic_name: "/depth_camera/points"
+  ros_type_name: "sensor_msgs/msg/PointCloud2"
+  gz_type_name: "gz.msgs.PointCloudPacked"
+  direction: "GZ_TO_ROS"

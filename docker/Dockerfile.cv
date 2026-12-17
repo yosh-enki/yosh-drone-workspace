@@ -1,0 +1,77 @@
+# syntax=docker/dockerfile:1
+
+ARG BASE_IMAGE=ghcr.io/yosh-enki/yosh-drone-base:jazzy-cuda
+FROM ${BASE_IMAGE}
+
+ARG PYTORCH_INDEX_URL=https://download.pytorch.org/whl/cu130
+ARG TORCH_VERSION=2.14.1
+ARG TORCHVISION_VERSION=0.29.1
+ARG ULTRALYTICS_VERSION=8.4.244
+ARG ONNXRUNTIME_GPU_VERSION=1.32.0
+ARG OPENCV_HEADLESS_VERSION=4.11.0.86
+ARG SCIPY_VERSION=1.17.1
+ARG MATPLOTLIB_VERSION=3.11.2
+ARG IMAGE_VERSION=0.1.0
+
+LABEL org.opencontainers.image.title="yosh-drone-cv" \
+      org.opencontainers.image.description="yosh-drone-base + pinned CUDA 13.0 PyTorch, Ultralytics, ONNX Runtime GPU, OpenCV (ROS 2 Jazzy cv_bridge compatible)" \
+      org.opencontainers.image.version="${IMAGE_VERSION}" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.authors="YOTSAWORN SONGKHOT" \
+      org.opencontainers.image.source="https://github.com/yosh-enki/yosh-drone-workspace"
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+ENV AI_VENV=/opt/ai_venv \
+    VIRTUAL_ENV=/opt/ai_venv \
+    PATH="/opt/ai_venv/bin:${PATH}"
+
+# ------------------------------------------------------------------------------
+# Isolated Python CV/AI virtual environment (/opt/ai_venv)
+# - --system-site-packages preserves ROS 2 Jazzy rclpy, cv_bridge, px4_msgs.
+# - numpy<2 pinned for binary compatibility with ROS 2 Jazzy cv_bridge.
+# - opencv-python-headless avoids bundled Qt plugins clashing with Gazebo/RViz/QGC.
+# ------------------------------------------------------------------------------
+RUN python3 -m venv --system-site-packages "${AI_VENV}" \
+    && printf 'numpy>=1.26.4,<2\n' > "${AI_VENV}/constraints.txt" \
+    && "${AI_VENV}/bin/pip" install --no-cache-dir --upgrade pip setuptools wheel \
+    && "${AI_VENV}/bin/pip" install --no-cache-dir \
+        -c "${AI_VENV}/constraints.txt" \
+        --index-url "${PYTORCH_INDEX_URL}" \
+        "torch==${TORCH_VERSION}" \
+        "torchvision==${TORCHVISION_VERSION}" \
+    && "${AI_VENV}/bin/pip" install --no-cache-dir \
+        -c "${AI_VENV}/constraints.txt" \
+        "ultralytics==${ULTRALYTICS_VERSION}" \
+        "onnxruntime-gpu==${ONNXRUNTIME_GPU_VERSION}" \
+        "opencv-python-headless==${OPENCV_HEADLESS_VERSION}" \
+        "scipy==${SCIPY_VERSION}" \
+        "matplotlib==${MATPLOTLIB_VERSION}" \
+    && ("${AI_VENV}/bin/pip" uninstall -y opencv-python opencv-contrib-python || true) \
+    && "${AI_VENV}/bin/pip" install --no-cache-dir \
+        -c "${AI_VENV}/constraints.txt" \
+        --force-reinstall --no-deps \
+        "opencv-python-headless==${OPENCV_HEADLESS_VERSION}" \
+    && source /opt/ros/jazzy/setup.bash \
+    && source "${DRONE_WS}/install/setup.bash" \
+    && "${AI_VENV}/bin/python" -c "\
+import numpy, cv2, torch, torchvision, ultralytics, onnxruntime, scipy, matplotlib; \
+from cv_bridge import CvBridge; \
+import px4_msgs.msg; \
+major = int(numpy.__version__.split('.')[0]); \
+assert major < 2, f'Expected numpy<2, got {numpy.__version__}'; \
+print('Verified CV/AI stack:', { \
+    'numpy': numpy.__version__, \
+    'cv2': cv2.__version__, \
+    'torch': torch.__version__, \
+    'torchvision': torchvision.__version__, \
+    'ultralytics': ultralytics.__version__, \
+    'onnxruntime': onnxruntime.__version__, \
+    'scipy': scipy.__version__, \
+    'matplotlib': matplotlib.__version__, \
+})" \
+    && chmod -R a+rX "${AI_VENV}"
+
+WORKDIR /workspace
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+CMD ["bash"]

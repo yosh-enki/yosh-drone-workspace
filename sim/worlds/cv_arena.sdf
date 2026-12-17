@@ -1,0 +1,363 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sdf version="1.9">
+  <world name="cv_arena">
+    <!-- PX4-compatible physics step rate (250 Hz) -->
+    <physics type="ode">
+      <max_step_size>0.004</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+      <real_time_update_rate>250</real_time_update_rate>
+    </physics>
+
+    <!-- Core Gazebo Harmonic & PX4 SITL sensor plugins -->
+    <plugin name="gz::sim::systems::Physics" filename="gz-sim-physics-system"/>
+    <plugin name="gz::sim::systems::UserCommands" filename="gz-sim-user-commands-system"/>
+    <plugin name="gz::sim::systems::SceneBroadcaster" filename="gz-sim-scene-broadcaster-system"/>
+    <plugin name="gz::sim::systems::Contact" filename="gz-sim-contact-system"/>
+    <plugin name="gz::sim::systems::Imu" filename="gz-sim-imu-system"/>
+    <plugin name="gz::sim::systems::AirPressure" filename="gz-sim-air-pressure-system"/>
+    <plugin name="gz::sim::systems::Magnetometer" filename="gz-sim-magnetometer-system"/>
+    <plugin name="gz::sim::systems::NavSat" filename="gz-sim-navsat-system"/>
+    <plugin name="gz::sim::systems::Sensors" filename="gz-sim-sensors-system">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <gravity>0 0 -9.8</gravity>
+    <magnetic_field>6e-06 2.3e-05 -4.2e-05</magnetic_field>
+    <atmosphere type="adiabatic"/>
+
+    <scene>
+      <ambient>0.7 0.7 0.7 1</ambient>
+      <background>0.75 0.85 0.95 1</background>
+      <shadows>true</shadows>
+    </scene>
+
+    <!-- GPS origin required by PX4 EKF2 / NavSat -->
+    <spherical_coordinates>
+      <surface_model>EARTH_WGS84</surface_model>
+      <world_frame_orientation>ENU</world_frame_orientation>
+      <latitude_deg>47.397971057728974</latitude_deg>
+      <longitude_deg>8.546163739800146</longitude_deg>
+      <elevation>0</elevation>
+    </spherical_coordinates>
+
+    <!-- Directional sunlight -->
+    <light name="sun" type="directional">
+      <pose>0 0 100 0 0 0</pose>
+      <cast_shadows>true</cast_shadows>
+      <intensity>1.0</intensity>
+      <direction>-0.5 0.1 -0.9</direction>
+      <diffuse>0.9 0.9 0.85 1</diffuse>
+      <specular>0.3 0.3 0.3 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+    </light>
+
+    <!-- Self-contained offline ground plane (no external model:// URIs) -->
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>200 200</size>
+            </plane>
+          </geometry>
+          <surface>
+            <friction>
+              <ode>
+                <mu>1.0</mu>
+                <mu2>1.0</mu2>
+              </ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>200 200</size>
+            </plane>
+          </geometry>
+          <material>
+            <ambient>0.42 0.45 0.42 1</ambient>
+            <diffuse>0.48 0.52 0.48 1</diffuse>
+            <specular>0.05 0.05 0.05 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Home landing pad at origin (visual-only thin marker so skids sit cleanly on ground) -->
+    <model name="landing_pad_home">
+      <static>true</static>
+      <pose>0 0 0 0 0 0</pose>
+      <link name="pad_link">
+        <visual name="outer_border">
+          <pose>0 0 0.002 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>2.2 2.2 0.004</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.12 0.12 0.14 1</ambient>
+            <diffuse>0.15 0.15 0.18 1</diffuse>
+          </material>
+        </visual>
+        <visual name="inner_square">
+          <pose>0 0 0.004 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>1.8 1.8 0.004</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.92 0.92 0.92 1</ambient>
+            <diffuse>0.95 0.95 0.95 1</diffuse>
+          </material>
+        </visual>
+        <visual name="h_left_bar">
+          <pose>0 0.35 0.006 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>1.0 0.18 0.004</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.95 0.45 0.05 1</ambient>
+            <diffuse>0.95 0.45 0.05 1</diffuse>
+          </material>
+        </visual>
+        <visual name="h_right_bar">
+          <pose>0 -0.35 0.006 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>1.0 0.18 0.004</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.95 0.45 0.05 1</ambient>
+            <diffuse>0.95 0.45 0.05 1</diffuse>
+          </material>
+        </visual>
+        <visual name="h_cross_bar">
+          <pose>0 0 0.006 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.18 0.70 0.004</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.95 0.45 0.05 1</ambient>
+            <diffuse>0.95 0.45 0.05 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Red CV target cube directly ahead (+X) of spawn -->
+    <model name="cv_target_red">
+      <static>true</static>
+      <pose>5.0 0.0 0.5 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>1.0 1.0 1.0</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>1.0 1.0 1.0</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.85 0.12 0.12 1</ambient>
+            <diffuse>0.92 0.15 0.15 1</diffuse>
+            <specular>0.2 0.2 0.2 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Green CV target cylinder (+X, +Y) -->
+    <model name="cv_target_green">
+      <static>true</static>
+      <pose>6.0 2.5 0.6 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <cylinder>
+              <radius>0.35</radius>
+              <length>1.2</length>
+            </cylinder>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <cylinder>
+              <radius>0.35</radius>
+              <length>1.2</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.10 0.75 0.25 1</ambient>
+            <diffuse>0.12 0.85 0.30 1</diffuse>
+            <specular>0.2 0.2 0.2 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Blue CV target cube (+X, -Y) -->
+    <model name="cv_target_blue">
+      <static>true</static>
+      <pose>6.0 -2.5 0.45 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>0.9 0.9 0.9</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>0.9 0.9 0.9</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.10 0.30 0.85 1</ambient>
+            <diffuse>0.15 0.38 0.95 1</diffuse>
+            <specular>0.2 0.2 0.2 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Yellow fly-through CV/depth gate at X=9.5m -->
+    <model name="cv_gate_yellow">
+      <static>true</static>
+      <pose>9.5 0.0 0.0 0 0 0</pose>
+      <link name="gate_link">
+        <collision name="left_post_col">
+          <pose>0 1.5 1.3 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.2 0.2 2.6</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="left_post_vis">
+          <pose>0 1.5 1.3 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.2 0.2 2.6</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.95 0.80 0.08 1</ambient>
+            <diffuse>0.98 0.85 0.10 1</diffuse>
+          </material>
+        </visual>
+
+        <collision name="right_post_col">
+          <pose>0 -1.5 1.3 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.2 0.2 2.6</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="right_post_vis">
+          <pose>0 -1.5 1.3 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.2 0.2 2.6</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.95 0.80 0.08 1</ambient>
+            <diffuse>0.98 0.85 0.10 1</diffuse>
+          </material>
+        </visual>
+
+        <collision name="top_bar_col">
+          <pose>0 0 2.7 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.2 3.2 0.2</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="top_bar_vis">
+          <pose>0 0 2.7 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>0.2 3.2 0.2</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.95 0.80 0.08 1</ambient>
+            <diffuse>0.98 0.85 0.10 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Secondary goal landing pad beyond the yellow gate -->
+    <model name="landing_pad_goal">
+      <static>true</static>
+      <pose>14.0 0.0 0.0 0 0 0</pose>
+      <link name="pad_link">
+        <visual name="outer_disc">
+          <pose>0 0 0.002 0 0 0</pose>
+          <geometry>
+            <cylinder>
+              <radius>1.1</radius>
+              <length>0.004</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.95 0.45 0.05 1</ambient>
+            <diffuse>0.95 0.45 0.05 1</diffuse>
+          </material>
+        </visual>
+        <visual name="inner_disc">
+          <pose>0 0 0.004 0 0 0</pose>
+          <geometry>
+            <cylinder>
+              <radius>0.7</radius>
+              <length>0.004</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.95 0.95 0.95 1</ambient>
+            <diffuse>0.98 0.98 0.98 1</diffuse>
+          </material>
+        </visual>
+        <visual name="bullseye">
+          <pose>0 0 0.006 0 0 0</pose>
+          <geometry>
+            <cylinder>
+              <radius>0.25</radius>
+              <length>0.004</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.12 0.12 0.14 1</ambient>
+            <diffuse>0.15 0.15 0.18 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+  </world>
+</sdf>

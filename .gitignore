@@ -1,0 +1,47 @@
+# Local environment overrides
+.env
+
+# ROS 2 colcon build artifacts
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
+
+# AI weights & datasets (keep directory placeholders tracked)
+ai/weights/*
+!ai/weights/.gitkeep
+ai/datasets/*
+!ai/datasets/.gitkeep
+
+# ROS 2 bags & logs
+rosbag2_*/
+*.db3
+*.mcap
+*.log
+
+# Python bytecode, caches & packaging
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+.eggs/
+.venv/
+
+# AI docs & assistant artifacts
+docs/superpowers/
+AI-Docs/
+ai-docs/
+docs/ai/
+.claude/
+.cursor/
+.gemini/
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~

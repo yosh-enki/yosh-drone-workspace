@@ -1,0 +1,57 @@
+name: Bug Report
+description: Report a bug in Docker images, ./drone CLI, simulation bridge, or starter package
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Please run `./drone doctor` and `./drone version` if possible and include the details below.
+  - type: input
+    id: workspace_version
+    attributes:
+      label: Workspace Version & Image Tag
+      description: Output of `./drone version` or the image tag you pulled/built.
+      placeholder: "0.1.0 / ghcr.io/yosh-enki/yosh-drone-cv:jazzy-cuda"
+    validations:
+      required: true
+  - type: input
+    id: host_os
+    attributes:
+      label: Host OS & Display Session
+      description: Ubuntu version and `$XDG_SESSION_TYPE` (e.g., Ubuntu 26.04.1 LTS, wayland).
+      placeholder: "Ubuntu 26.04 LTS (wayland)"
+    validations:
+      required: true
+  - type: input
+    id: gpu_driver
+    attributes:
+      label: GPU & Host NVIDIA Driver
+      description: Output of `nvidia-smi --query-gpu=name,driver_version --format=csv,noheader`.
+      placeholder: "NVIDIA GeForce RTX 4050 Laptop GPU, 620.73.04"
+    validations:
+      required: true
+  - type: textarea
+    id: doctor_output
+    attributes:
+      label: Output of `./drone doctor`
+      description: Paste the full output of `./drone doctor` (or `./scripts/setup-host.sh --check`).
+      render: shell
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Exact commands you ran from repository root.
+      placeholder: |
+        1. ./drone up
+        2. ./drone sim --world cv_arena
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs Actual Behavior
+      description: What you expected to happen and what actually happened (include error logs).
+    validations:
+      required: true

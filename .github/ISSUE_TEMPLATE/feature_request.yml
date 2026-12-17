@@ -1,0 +1,24 @@
+name: Feature or Stack Update Request
+description: Propose a new workspace capability, ROS 2 starter feature, or stack upgrade
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What workflow or capability is missing or awkward right now?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the change you would like to see (CLI command, Docker config, docs, or ROS 2 package).
+    validations:
+      required: true
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: Stack / Compatibility Impact
+      description: Does this affect PX4/px4_msgs, CUDA/PyTorch, numpy<2, or Gazebo topic bridges?

@@ -1,0 +1,621 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+COMPOSE_FILE="${REPO_ROOT}/compose.yaml"
+SERVICE="drone"
+DOCKER_BIN="${DRONE_DOCKER_BIN:-docker}"
+EXEC_FLAGS=()
+
+info()  { printf '[drone] %s\n' "$*"; }
+warn()  { printf '[drone] WARNING: %s\n' "$*" >&2; }
+error() { printf '[drone] ERROR: %s\n' "$*" >&2; }
+
+print_cmd() {
+  printf '[drone] -> %s\n' "$*"
+}
+
+load_runtime_config() {
+  local env_file="${REPO_ROOT}/.env"
+  local env_container="${CONTAINER_NAME:-}"
+  local env_registry="${IMAGE_REGISTRY:-}"
+  local env_tag="${IMAGE_TAG:-}"
+  local env_drone_image="${DRONE_IMAGE:-}"
+  local env_domain="${ROS_DOMAIN_ID:-}"
+  local env_vehicle="${PX4_VEHICLE:-}"
+  local env_world="${PX4_WORLD:-}"
+
+  if [ -f "${env_file}" ]; then
+    set -a
+    # shellcheck disable=SC1090
+    . "${env_file}"
+    set +a
+  fi
+
+  [ -n "${env_container}" ]   && CONTAINER_NAME="${env_container}"
+  [ -n "${env_registry}" ]    && IMAGE_REGISTRY="${env_registry}"
+  [ -n "${env_tag}" ]         && IMAGE_TAG="${env_tag}"
+  [ -n "${env_drone_image}" ] && DRONE_IMAGE="${env_drone_image}"
+  [ -n "${env_domain}" ]      && ROS_DOMAIN_ID="${env_domain}"
+  [ -n "${env_vehicle}" ]     && PX4_VEHICLE="${env_vehicle}"
+  [ -n "${env_world}" ]       && PX4_WORLD="${env_world}"
+
+  CONTAINER_NAME="${CONTAINER_NAME:-yosh-drone-dev}"
+  IMAGE_REGISTRY="${IMAGE_REGISTRY:-ghcr.io/yosh-enki}"
+  IMAGE_TAG="${IMAGE_TAG:-jazzy-cuda}"
+  DRONE_IMAGE="${DRONE_IMAGE:-${IMAGE_REGISTRY}/yosh-drone-cv:${IMAGE_TAG}}"
+  ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
+  PX4_VEHICLE="${PX4_VEHICLE:-gz_x500_depth}"
+  PX4_WORLD="${PX4_WORLD:-default}"
+}
+
+compose() {
+  "${DOCKER_BIN}" compose --project-directory "${REPO_ROOT}" -f "${COMPOSE_FILE}" "$@"
+}
+
+set_exec_flags() {
+  if [ -t 0 ] && [ -t 1 ]; then
+    EXEC_FLAGS=()
+  else
+    EXEC_FLAGS=(-T)
+  fi
+}
+
+require_docker() {
+  if ! command -v "${DOCKER_BIN}" >/dev/null 2>&1; then
+    error "Docker is not installed."
+    error "Run './scripts/setup-host.sh' to install Docker Engine, Compose, and NVIDIA Container Toolkit."
+    exit 1
+  fi
+
+  if ! "${DOCKER_BIN}" compose version >/dev/null 2>&1; then
+    error "Docker Compose v2 plugin ('docker compose') is not available."
+    error "Run './scripts/setup-host.sh' to install it."
+    exit 1
+  fi
+
+  if ! "${DOCKER_BIN}" info >/dev/null 2>&1; then
+    local user_name="${USER:-$(id -un)}"
+    error "Cannot connect to the Docker daemon."
+    if ! id -nG 2>/dev/null | grep -qw docker; then
+      if id -nG "${user_name}" 2>/dev/null | grep -qw docker; then
+        error "Your user '${user_name}' is in the 'docker' group, but this shell session has not picked it up yet."
+        error "Run 'newgrp docker' (or log out and back in), then retry."
+        exit 1
+      fi
+      error "Your user '${user_name}' is not in the 'docker' group yet (or you need to log out and back in)."
+    fi
+    error "Run './scripts/setup-host.sh' (or 'sudo systemctl start docker') and try again."
+    exit 1
+  fi
+}
+
+has_nvidia_runtime() {
+  if "${DOCKER_BIN}" info --format '{{json .Runtimes}}' 2>/dev/null | grep -qi '"nvidia"'; then
+    return 0
+  fi
+  if [ -f /etc/cdi/nvidia.yaml ]; then
+    return 0
+  fi
+  if [ -r /etc/docker/daemon.json ] && grep -qi '"nvidia"' /etc/docker/daemon.json 2>/dev/null; then
+    return 0
+  fi
+  return 1
+}
+
+require_nvidia_runtime() {
+  if ! has_nvidia_runtime; then
+    error "NVIDIA Container Toolkit runtime is not configured in Docker."
+    error "GPU-accelerated Gazebo simulation and PyTorch CUDA require it."
+    error "Run './scripts/setup-host.sh' to install and configure NVIDIA Container Toolkit."
+    exit 1
+  fi
+}
+
+enable_x11() {
+  local mode="${1:-quiet}"
+  if [ -z "${DISPLAY:-}" ]; then
+    if [ "${mode}" = "verbose" ]; then
+      warn "DISPLAY is unset; GUI windows (Gazebo, RViz2, QGC) will not open until DISPLAY is set."
+    fi
+    return 0
+  fi
+
+  if command -v xhost >/dev/null 2>&1; then
+    if [ "${mode}" = "verbose" ]; then
+      print_cmd "xhost +local:docker"
+    fi
+    xhost +local:docker >/dev/null 2>&1 || warn "Could not run 'xhost +local:docker' (GUI forwarding may fail)."
+  else
+    warn "'xhost' is not installed; install 'x11-xserver-utils' or run './scripts/setup-host.sh' for GUI support."
+  fi
+}
+
+is_running() {
+  compose ps --status running --services 2>/dev/null | grep -qx "${SERVICE}"
+}
+
+require_running() {
+  require_docker
+  if ! is_running; then
+    error "Container '${CONTAINER_NAME}' is not running."
+    error "Start it first with: ./drone up"
+    exit 1
+  fi
+}
+
+detect_host_gid() {
+  local user_name gid
+  user_name="$(id -un 2>/dev/null || true)"
+  if [ -n "${user_name}" ]; then
+    gid="$(id -g "${user_name}" 2>/dev/null || true)"
+    if [ -n "${gid}" ]; then
+      printf '%s\n' "${gid}"
+      return 0
+    fi
+  fi
+  id -g
+}
+
+read_version() {
+  local version_file="${REPO_ROOT}/VERSION"
+  local ver="0.1.0"
+  if [ -r "${version_file}" ]; then
+    ver="$(tr -d '[:space:]' < "${version_file}")"
+    [ -n "${ver}" ] || ver="0.1.0"
+  fi
+  printf '%s\n' "${ver}"
+}
+
+cmd_up() {
+  require_docker
+  require_nvidia_runtime
+  enable_x11 verbose
+
+  export HOST_UID HOST_GID
+  HOST_UID="${HOST_UID:-$(id -u)}"
+  HOST_GID="${HOST_GID:-$(detect_host_gid)}"
+
+  if [ "$#" -gt 0 ]; then
+    print_cmd "HOST_UID=${HOST_UID} HOST_GID=${HOST_GID} docker compose up -d $*"
+    compose up -d "$@"
+  else
+    print_cmd "HOST_UID=${HOST_UID} HOST_GID=${HOST_GID} docker compose up -d"
+    compose up -d
+  fi
+
+  # Wait briefly for entrypoint.sh to finish UID/GID & DRI group sync before returning
+  local ready=0
+  for _ in $(seq 1 25); do
+    if compose exec -T "${SERVICE}" pgrep -x sleep >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    sleep 0.2
+  done
+  if [ "${ready}" -ne 1 ]; then
+    warn "Container started, but entrypoint initialization is still finishing."
+  fi
+
+  info "Workspace container '${CONTAINER_NAME}' is up."
+  info "Next steps: './drone doctor' to verify GPU/GUI/ROS 2, then open separate terminals:"
+  info "  ./drone px4      (PX4 SITL + Gazebo Harmonic with interactive pxh> shell)"
+  info "  ./drone xrce     (MicroXRCEAgent UDP 8888)"
+  info "  ./drone bridge   (ros_gz_bridge camera + /clock)"
+  info "  ./drone qgc      (QGroundControl)"
+  info "Or use './drone sim' as an all-in-one shortcut."
+}
+
+cmd_pull() {
+  require_docker
+  if [ "$#" -gt 0 ]; then
+    print_cmd "docker compose pull $*"
+    compose pull "$@"
+  else
+    print_cmd "docker compose pull"
+    compose pull
+  fi
+}
+
+cmd_status() {
+  require_docker
+  info "Container     : ${CONTAINER_NAME}"
+  info "Image         : ${DRONE_IMAGE}"
+  info "ROS_DOMAIN_ID : ${ROS_DOMAIN_ID}"
+  info "PX4_VEHICLE   : ${PX4_VEHICLE}"
+  info "PX4_WORLD     : ${PX4_WORLD}"
+  print_cmd "docker compose ps -a"
+  compose ps -a "$@"
+}
+
+cmd_logs() {
+  require_docker
+  if [ "$#" -gt 0 ]; then
+    print_cmd "docker compose logs $*"
+    compose logs "$@"
+  else
+    print_cmd "docker compose logs --tail=100"
+    compose logs --tail=100
+  fi
+}
+
+cmd_px4() {
+  require_running
+  enable_x11 quiet
+  set_exec_flags
+
+  if [ "$#" -gt 0 ]; then
+    print_cmd "docker compose exec -u drone ${SERVICE} /opt/drone_scripts/start_px4.sh $*"
+    compose exec "${EXEC_FLAGS[@]}" -u drone -w /workspace -e "DISPLAY=${DISPLAY:-:0}" "${SERVICE}" \
+      /opt/drone_scripts/start_px4.sh "$@"
+  else
+    print_cmd "docker compose exec -u drone ${SERVICE} /opt/drone_scripts/start_px4.sh"
+    compose exec "${EXEC_FLAGS[@]}" -u drone -w /workspace -e "DISPLAY=${DISPLAY:-:0}" "${SERVICE}" \
+      /opt/drone_scripts/start_px4.sh
+  fi
+}
+
+cmd_xrce() {
+  require_running
+  set_exec_flags
+
+  if [ "$#" -gt 0 ]; then
+    print_cmd "docker compose exec -u drone ${SERVICE} /opt/drone_scripts/start_xrce.sh $*"
+    compose exec "${EXEC_FLAGS[@]}" -u drone -w /workspace "${SERVICE}" \
+      /opt/drone_scripts/start_xrce.sh "$@"
+  else
+    print_cmd "docker compose exec -u drone ${SERVICE} /opt/drone_scripts/start_xrce.sh"
+    compose exec "${EXEC_FLAGS[@]}" -u drone -w /workspace "${SERVICE}" \
+      /opt/drone_scripts/start_xrce.sh
+  fi
+}
+
+cmd_bridge() {
+  require_running
+  set_exec_flags
+
+  if [ "$#" -gt 0 ]; then
+    print_cmd "docker compose exec -u drone ${SERVICE} /opt/drone_scripts/start_bridge.sh $*"
+    compose exec "${EXEC_FLAGS[@]}" -u drone -w /workspace "${SERVICE}" \
+      /opt/drone_scripts/start_bridge.sh "$@"
+  else
+    print_cmd "docker compose exec -u drone ${SERVICE} /opt/drone_scripts/start_bridge.sh"
+    compose exec "${EXEC_FLAGS[@]}" -u drone -w /workspace "${SERVICE}" \
+      /opt/drone_scripts/start_bridge.sh
+  fi
+}
+
+cmd_sim() {
+  require_running
+  enable_x11 quiet
+  set_exec_flags
+
+  if [ "$#" -gt 0 ]; then
+    print_cmd "docker compose exec -u drone ${SERVICE} /opt/drone_scripts/start_sim.sh $*"
+    compose exec "${EXEC_FLAGS[@]}" -u drone -w /workspace -e "DISPLAY=${DISPLAY:-:0}" "${SERVICE}" \
+      /opt/drone_scripts/start_sim.sh "$@"
+  else
+    print_cmd "docker compose exec -u drone ${SERVICE} /opt/drone_scripts/start_sim.sh"
+    compose exec "${EXEC_FLAGS[@]}" -u drone -w /workspace -e "DISPLAY=${DISPLAY:-:0}" "${SERVICE}" \
+      /opt/drone_scripts/start_sim.sh
+  fi
+}
+
+cmd_qgc() {
+  require_running
+  enable_x11 quiet
+  set_exec_flags
+
+  if [ "$#" -gt 0 ]; then
+    print_cmd "docker compose exec -u drone ${SERVICE} /opt/drone_scripts/start_qgc.sh $*"
+    compose exec "${EXEC_FLAGS[@]}" -u drone -w /workspace -e "DISPLAY=${DISPLAY:-:0}" "${SERVICE}" \
+      /opt/drone_scripts/start_qgc.sh "$@"
+  else
+    print_cmd "docker compose exec -u drone ${SERVICE} /opt/drone_scripts/start_qgc.sh"
+    compose exec "${EXEC_FLAGS[@]}" -u drone -w /workspace -e "DISPLAY=${DISPLAY:-:0}" "${SERVICE}" \
+      /opt/drone_scripts/start_qgc.sh
+  fi
+}
+
+cmd_build() {
+  require_running
+  set_exec_flags
+
+  if [ "$#" -gt 0 ]; then
+    print_cmd "docker compose exec -u drone -w /workspace/ros2_ws ${SERVICE} colcon build --symlink-install $*"
+  else
+    print_cmd "docker compose exec -u drone -w /workspace/ros2_ws ${SERVICE} colcon build --symlink-install"
+  fi
+
+  compose exec "${EXEC_FLAGS[@]}" -u drone -w /workspace/ros2_ws "${SERVICE}" \
+    bash -lc 'source /opt/ros/jazzy/setup.bash && if [ -f /opt/drone_ws/install/setup.bash ]; then source /opt/drone_ws/install/setup.bash; fi && exec colcon build --symlink-install "$@"' \
+    -- "$@"
+}
+
+cmd_test() {
+  if [ "${1:-}" = "--host" ]; then
+    shift
+    info "Running host-side Python unit tests..."
+    python3 -m unittest discover -s "${REPO_ROOT}/ros2_ws/src/drone_cv_starter/test" -v
+    if [ -x "${REPO_ROOT}/tests/test_cli_and_scripts.sh" ]; then
+      info "Running CLI and scripts test suite..."
+      "${REPO_ROOT}/tests/test_cli_and_scripts.sh"
+    fi
+    return 0
+  fi
+
+  require_running
+  set_exec_flags
+
+  if [ "$#" -gt 0 ]; then
+    print_cmd "docker compose exec -u drone -w /workspace/ros2_ws ${SERVICE} colcon test $*"
+  else
+    print_cmd "docker compose exec -u drone -w /workspace/ros2_ws ${SERVICE} colcon test"
+  fi
+
+  compose exec "${EXEC_FLAGS[@]}" -u drone -w /workspace/ros2_ws "${SERVICE}" \
+    bash -lc 'source /opt/ros/jazzy/setup.bash && if [ -f /opt/drone_ws/install/setup.bash ]; then source /opt/drone_ws/install/setup.bash; fi && if [ -f /workspace/ros2_ws/install/setup.bash ]; then source /workspace/ros2_ws/install/setup.bash; fi && colcon test --event-handlers console_direct+ "$@" && exec colcon test-result --verbose' \
+    -- "$@"
+}
+
+cmd_reset() {
+  local reset_build=0
+  local reset_sim=0
+
+  if [ "$#" -eq 0 ]; then
+    reset_build=1
+  else
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --build)
+          reset_build=1
+          ;;
+        --sim)
+          reset_sim=1
+          ;;
+        --all)
+          reset_build=1
+          reset_sim=1
+          ;;
+        -h|--help)
+          cat <<'EOF'
+Usage: ./drone reset [--build] [--sim] [--all]
+
+Clean local ROS 2 build artifacts and/or PX4 SITL runtime state.
+
+Options:
+  --build    Remove ros2_ws/build, ros2_ws/install, and ros2_ws/log (default)
+  --sim      Remove /tmp/px4_sitl_run inside the running container
+  --all      Reset both --build and --sim
+EOF
+          return 0
+          ;;
+        *)
+          error "Unknown reset option: '$1'"
+          exit 1
+          ;;
+      esac
+      shift
+    done
+  fi
+
+  if [ "${reset_build}" -eq 1 ]; then
+    info "Removing ros2_ws/{build,install,log}..."
+    rm -rf \
+      "${REPO_ROOT}/ros2_ws/build" \
+      "${REPO_ROOT}/ros2_ws/install" \
+      "${REPO_ROOT}/ros2_ws/log"
+    info "ROS 2 workspace build artifacts cleared."
+  fi
+
+  if [ "${reset_sim}" -eq 1 ]; then
+    if [ "${reset_build}" -eq 0 ]; then
+      require_running
+      set_exec_flags
+      print_cmd "docker compose exec -u drone ${SERVICE} rm -rf /tmp/px4_sitl_run"
+      compose exec "${EXEC_FLAGS[@]}" -u drone "${SERVICE}" rm -rf /tmp/px4_sitl_run
+      info "Container PX4 SITL runtime state (/tmp/px4_sitl_run) cleared."
+    elif command -v "${DOCKER_BIN}" >/dev/null 2>&1 \
+      && "${DOCKER_BIN}" info >/dev/null 2>&1 \
+      && is_running; then
+      set_exec_flags
+      print_cmd "docker compose exec -u drone ${SERVICE} rm -rf /tmp/px4_sitl_run"
+      compose exec "${EXEC_FLAGS[@]}" -u drone "${SERVICE}" rm -rf /tmp/px4_sitl_run
+      info "Container PX4 SITL runtime state (/tmp/px4_sitl_run) cleared."
+    else
+      warn "Container '${CONTAINER_NAME}' is not running; skipped /tmp/px4_sitl_run cleanup."
+    fi
+  fi
+}
+
+cmd_shell() {
+  require_running
+  enable_x11 quiet
+  set_exec_flags
+
+  if [ "$#" -eq 0 ]; then
+    print_cmd "docker compose exec -u drone ${SERVICE} bash"
+    compose exec "${EXEC_FLAGS[@]}" -u drone -w /workspace -e "DISPLAY=${DISPLAY:-:0}" "${SERVICE}" \
+      bash
+  elif [ "$#" -eq 1 ]; then
+    print_cmd "docker compose exec -u drone ${SERVICE} bash -lc \"$1\""
+    compose exec "${EXEC_FLAGS[@]}" -u drone -w /workspace -e "DISPLAY=${DISPLAY:-:0}" "${SERVICE}" \
+      bash -lc "$1"
+  else
+    print_cmd "docker compose exec -u drone ${SERVICE} bash -lc 'exec \"\$@\"' -- $*"
+    compose exec "${EXEC_FLAGS[@]}" -u drone -w /workspace -e "DISPLAY=${DISPLAY:-:0}" "${SERVICE}" \
+      bash -lc 'exec "$@"' -- "$@"
+  fi
+}
+
+cmd_doctor() {
+  local host_ok=1
+  local docker_ready=0
+
+  printf '=== Host Diagnostics ===\n'
+
+  if command -v "${DOCKER_BIN}" >/dev/null 2>&1; then
+    printf '[OK]   Docker CLI: %s\n' "$("${DOCKER_BIN}" --version 2>/dev/null || echo installed)"
+  else
+    printf '[FAIL] Docker CLI not found -> run ./scripts/setup-host.sh\n'
+    host_ok=0
+  fi
+
+  if command -v "${DOCKER_BIN}" >/dev/null 2>&1 && "${DOCKER_BIN}" compose version >/dev/null 2>&1; then
+    printf '[OK]   Docker Compose: %s\n' "$("${DOCKER_BIN}" compose version --short 2>/dev/null || echo installed)"
+  else
+    printf '[FAIL] Docker Compose v2 plugin not found -> run ./scripts/setup-host.sh\n'
+    host_ok=0
+  fi
+
+  if command -v "${DOCKER_BIN}" >/dev/null 2>&1 && "${DOCKER_BIN}" info >/dev/null 2>&1; then
+    printf '[OK]   Docker daemon accessible as %s\n' "${USER:-$(id -un)}"
+    docker_ready=1
+  else
+    printf '[FAIL] Cannot reach Docker daemon -> run ./scripts/setup-host.sh (and re-login if added to docker group)\n'
+    host_ok=0
+  fi
+
+  if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
+    local gpu_name
+    gpu_name="$(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader 2>/dev/null | head -n 1 || echo available)"
+    printf '[OK]   Host NVIDIA GPU: %s\n' "${gpu_name}"
+  else
+    printf '[FAIL] Host nvidia-smi failed -> verify NVIDIA driver is installed\n'
+    host_ok=0
+  fi
+
+  if [ "${docker_ready}" -eq 1 ] && has_nvidia_runtime; then
+    printf '[OK]   Docker NVIDIA Container Toolkit runtime detected\n'
+  else
+    printf '[FAIL] Docker NVIDIA runtime not detected -> run ./scripts/setup-host.sh\n'
+    host_ok=0
+  fi
+
+  if [ -n "${DISPLAY:-}" ]; then
+    printf '[OK]   DISPLAY=%s\n' "${DISPLAY}"
+  else
+    printf '[WARN] DISPLAY is unset (headless session or SSH without X11)\n'
+  fi
+
+  if command -v xhost >/dev/null 2>&1; then
+    printf '[OK]   xhost installed\n'
+  else
+    printf '[WARN] xhost not found -> install x11-xserver-utils or run ./scripts/setup-host.sh\n'
+  fi
+
+  printf '\n=== Container Diagnostics ===\n'
+  if [ "${docker_ready}" -eq 1 ] && is_running; then
+    enable_x11 quiet
+    set_exec_flags
+    print_cmd "docker compose exec -u drone ${SERVICE} /opt/drone_scripts/doctor.sh"
+    compose exec "${EXEC_FLAGS[@]}" -u drone -w /workspace -e "DISPLAY=${DISPLAY:-:0}" "${SERVICE}" \
+      /opt/drone_scripts/doctor.sh
+  else
+    printf '[INFO] Container '\''%s'\'' is not running.\n' "${CONTAINER_NAME}"
+    if [ "${host_ok}" -eq 1 ]; then
+      printf '[INFO] Start it with '\''./drone up'\'' and re-run '\''./drone doctor'\'' for full GPU/ROS 2/PX4 checks.\n'
+    else
+      printf '[INFO] Fix the host [FAIL] items above (see ./scripts/setup-host.sh), then run '\''./drone up'\''.\n'
+      exit 1
+    fi
+  fi
+}
+
+cmd_down() {
+  require_docker
+  if [ "$#" -gt 0 ]; then
+    print_cmd "docker compose down $*"
+    compose down "$@"
+  else
+    print_cmd "docker compose down"
+    compose down
+  fi
+}
+
+cmd_version() {
+  local ws_version
+  ws_version="$(read_version)"
+
+  cat <<EOF
+yosh-drone-workspace v${ws_version}
+  Default image : ${DRONE_IMAGE}
+  Container     : ${CONTAINER_NAME}
+  Pinned stack  : Ubuntu 24.04 | CUDA 13.0.3 | ROS 2 Jazzy | Gazebo Harmonic | PX4 v1.18.0 | px4_msgs release/1.18 | XRCE-DDS v2.4.3 | QGC v5.1.5
+EOF
+}
+
+cmd_help() {
+  local ws_version
+  ws_version="$(read_version)"
+
+  cat <<EOF
+yosh-drone-workspace CLI v${ws_version} — transparent wrapper around \`docker compose\`
+
+Usage:
+  ./drone <command> [args...]
+
+Commands:
+  pull [args...]     Pull the latest configured workspace image before starting
+  up [args...]       Check Docker + NVIDIA runtime, enable X11, and start the container
+  status [args...]   Show configured workspace settings and \`docker compose ps -a\`
+  logs [args...]     Show container logs (default: \`--tail=100\`)
+  px4 [args...]      Launch PX4 SITL + Gazebo Harmonic with interactive \`pxh>\` shell
+                     Example: ./drone px4 --world cv_arena
+  xrce [args...]     Launch MicroXRCEAgent (UDP 8888) in its own terminal
+  bridge [args...]   Launch \`ros_gz_bridge\` (auto-detects active PX4 world/vehicle)
+  qgc [args...]      Launch QGroundControl connected to PX4 SITL (UDP 14550)
+  sim [args...]      All-in-one shortcut: launch XRCE + PX4 + Gazebo + bridge together
+                     Example: ./drone sim --world cv_arena --qgc
+                     Example: ./drone sim --headless
+  build [args...]    Run \`colcon build --symlink-install\` in /workspace/ros2_ws
+                     Example: ./drone build --packages-select drone_cv_starter
+  test [--host|...]  Run \`colcon test\` inside container (or \`--host\` for host-side checks)
+  shell [cmd...]     Open an interactive bash shell inside /workspace (ROS 2 + AI venv ready)
+  doctor             Run host & container diagnostics (GPU, CUDA, GUI, ROS 2, PX4, QGC)
+  reset [flags]      Clear \`ros2_ws/{build,install,log}\` (\`--build\`) or PX4 state (\`--sim\`, \`--all\`)
+  down [args...]     Stop and remove the workspace container (\`docker compose down\`)
+  version            Show workspace version and pinned stack summary
+  help               Show this help message
+
+Notes:
+  - Standard \`docker compose\` works directly underneath every command.
+  - First time on Ubuntu 24.04/26.04? Run \`./scripts/setup-host.sh\` to install Docker + NVIDIA runtime.
+  - Optional settings (registry, tag, ROS_DOMAIN_ID, PX4_WORLD) can be copied from \`.env.example\` to \`.env\`.
+EOF
+}
+
+main() {
+  load_runtime_config
+
+  local subcmd="${1:-help}"
+  shift || true
+
+  case "${subcmd}" in
+    pull)              cmd_pull "$@" ;;
+    up)                cmd_up "$@" ;;
+    status)            cmd_status "$@" ;;
+    logs)              cmd_logs "$@" ;;
+    px4)               cmd_px4 "$@" ;;
+    xrce)              cmd_xrce "$@" ;;
+    bridge)            cmd_bridge "$@" ;;
+    sim)               cmd_sim "$@" ;;
+    qgc)               cmd_qgc "$@" ;;
+    build)             cmd_build "$@" ;;
+    test)              cmd_test "$@" ;;
+    shell)             cmd_shell "$@" ;;
+    doctor)            cmd_doctor "$@" ;;
+    reset)             cmd_reset "$@" ;;
+    down)              cmd_down "$@" ;;
+    version|-v|--version) cmd_version ;;
+    help|-h|--help)    cmd_help ;;
+    *)
+      error "Unknown command: '${subcmd}'"
+      printf '\n' >&2
+      cmd_help >&2
+      exit 1
+      ;;
+  esac
+}
+
+main "$@"

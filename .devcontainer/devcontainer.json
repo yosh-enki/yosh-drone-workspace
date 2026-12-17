@@ -1,0 +1,34 @@
+{
+  "name": "Yosh Drone CV/AI + ROS 2 Jazzy",
+  "dockerComposeFile": "../compose.yaml",
+  "service": "drone",
+  "workspaceFolder": "/workspace",
+  "remoteUser": "drone",
+  "updateRemoteUserUID": true,
+  "initializeCommand": "if [ -n \"$DISPLAY\" ] && command -v xhost >/dev/null 2>&1; then xhost +local:docker || true; fi",
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "python.defaultInterpreterPath": "/opt/ai_venv/bin/python",
+        "python.terminal.activateEnvironment": false,
+        "terminal.integrated.defaultProfile.linux": "bash",
+        "C_Cpp.default.compilerPath": "/usr/bin/g++",
+        "files.associations": {
+          "*.sdf": "xml",
+          "*.world": "xml",
+          "*.urdf": "xml",
+          "*.xacro": "xml"
+        }
+      },
+      "extensions": [
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "ms-vscode.cpptools",
+        "ms-vscode.cmake-tools",
+        "ms-iot.vscode-ros",
+        "ms-azuretools.vscode-docker",
+        "redhat.vscode-yaml"
+      ]
+    }
+  }
+}

@@ -1,0 +1,42 @@
+services:
+  drone:
+    container_name: ${CONTAINER_NAME:-yosh-drone-dev}
+    image: ${DRONE_IMAGE:-${IMAGE_REGISTRY:-ghcr.io/yosh-enki}/yosh-drone-cv:${IMAGE_TAG:-jazzy-cuda}}
+    # To build locally instead of pulling pre-built images, run:
+    #   ./scripts/build-images.sh
+    network_mode: host
+    ipc: host
+    stdin_open: true
+    tty: true
+    working_dir: /workspace
+    command: ["sleep", "infinity"]
+    environment:
+      DISPLAY: ${DISPLAY:-:0}
+      XAUTHORITY: ${XAUTHORITY:-}
+      QT_X11_NO_MITSHM: "1"
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: all
+      HOST_UID: ${HOST_UID:-1000}
+      HOST_GID: ${HOST_GID:-1000}
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      PX4_VEHICLE: ${PX4_VEHICLE:-gz_x500_depth}
+      PX4_WORLD: ${PX4_WORLD:-default}
+      DRONE_AI_DIR: /workspace/ai
+      GZ_SIM_RESOURCE_PATH: /workspace/sim/models:/workspace/sim/worlds:/opt/PX4-Autopilot/Tools/simulation/gz/models:/opt/PX4-Autopilot/Tools/simulation/gz/worlds
+    volumes:
+      - .:/workspace
+      - ./docker/entrypoint.sh:/usr/local/bin/entrypoint.sh:ro
+      - ./docker/container_scripts:/opt/drone_scripts:ro
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu, graphics, utility, compute, display]
+    # Optional device passthrough for real hardware (Pixhawk, USB camera, RC/joystick):
+    # devices:
+    #   - /dev/ttyACM0:/dev/ttyACM0     # Pixhawk / MAVLink USB serial
+    #   - /dev/video0:/dev/video0       # USB webcam / capture device
+    #   - /dev/input/js0:/dev/input/js0 # Gamepad / RC joystick

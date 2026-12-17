@@ -1,0 +1,85 @@
+# shellcheck shell=bash
+# Auto-sourced environment for the yosh-drone-workspace container.
+# Loaded from /home/drone/.bashrc, /etc/profile.d/99-drone.sh, and container scripts.
+
+_drone_path_append() {
+    local var_name="$1"
+    local dir="$2"
+    local current="${!var_name:-}"
+    if [[ -n "${dir}" && ":${current}:" != *":${dir}:"* ]]; then
+        if [[ -n "${current}" ]]; then
+            export "${var_name}=${current}:${dir}"
+        else
+            export "${var_name}=${dir}"
+        fi
+    fi
+}
+
+# 1. ROS 2 underlay -> pre-built px4_msgs underlay -> user overlay workspace
+if [[ -f /opt/ros/jazzy/setup.bash ]]; then
+    # shellcheck source=/dev/null
+    source /opt/ros/jazzy/setup.bash
+fi
+
+if [[ -f /opt/drone_ws/install/setup.bash ]]; then
+    # shellcheck source=/dev/null
+    source /opt/drone_ws/install/setup.bash
+fi
+
+if [[ -f /workspace/ros2_ws/install/setup.bash ]]; then
+    # shellcheck source=/dev/null
+    source /workspace/ros2_ws/install/setup.bash
+fi
+
+# 2. Activate isolated Python CV/AI virtual environment (/opt/ai_venv)
+if [[ -f /opt/ai_venv/bin/activate ]]; then
+    if [[ "${VIRTUAL_ENV:-}" != "/opt/ai_venv" ]]; then
+        # shellcheck source=/dev/null
+        source /opt/ai_venv/bin/activate
+    fi
+    # Expose venv site-packages on PYTHONPATH so ROS 2 Python nodes launched via
+    # system #!/usr/bin/python3 can also import torch, ultralytics, onnxruntime.
+    for _venv_sp in /opt/ai_venv/lib/python3.*/site-packages; do
+        if [[ -d "${_venv_sp}" ]]; then
+            _drone_path_append PYTHONPATH "${_venv_sp}"
+        fi
+    done
+    unset _venv_sp
+fi
+
+# 3. Workspace, PX4, Gazebo Harmonic, and container script paths
+export DRONE_AI_DIR="${DRONE_AI_DIR:-/workspace/ai}"
+export PX4_DIR="${PX4_DIR:-/opt/PX4-Autopilot}"
+export QT_X11_NO_MITSHM="${QT_X11_NO_MITSHM:-1}"
+
+if [[ -z "${XDG_RUNTIME_DIR:-}" ]]; then
+    export XDG_RUNTIME_DIR="/tmp/runtime-${USER:-drone}"
+fi
+if [[ ! -d "${XDG_RUNTIME_DIR}" ]]; then
+    mkdir -p "${XDG_RUNTIME_DIR}" 2>/dev/null || true
+    chmod 0700 "${XDG_RUNTIME_DIR}" 2>/dev/null || true
+fi
+
+_drone_path_append PATH "/opt/drone_scripts"
+_drone_path_append GZ_SIM_RESOURCE_PATH "/workspace/sim/models"
+_drone_path_append GZ_SIM_RESOURCE_PATH "/workspace/sim/worlds"
+_drone_path_append GZ_SIM_RESOURCE_PATH "/opt/PX4-Autopilot/Tools/simulation/gz/models"
+_drone_path_append GZ_SIM_RESOURCE_PATH "/opt/PX4-Autopilot/Tools/simulation/gz/worlds"
+
+if [[ -d "${PX4_DIR}/build/px4_sitl_default/src/modules/simulation/gz_plugins" ]]; then
+    _drone_path_append GZ_SIM_SYSTEM_PLUGIN_PATH "${PX4_DIR}/build/px4_sitl_default/src/modules/simulation/gz_plugins"
+fi
+if [[ -z "${GZ_SIM_SERVER_CONFIG_PATH:-}" && -f "${PX4_DIR}/src/modules/simulation/gz_bridge/server.config" ]]; then
+    export GZ_SIM_SERVER_CONFIG_PATH="${PX4_DIR}/src/modules/simulation/gz_bridge/server.config"
+fi
+
+# 4. Convenience aliases for interactive shells
+if [[ $- == *i* ]]; then
+    alias cb='(cd /workspace/ros2_ws && colcon build --symlink-install)'
+    alias px4='/opt/drone_scripts/start_px4.sh'
+    alias xrce='/opt/drone_scripts/start_xrce.sh'
+    alias bridge='/opt/drone_scripts/start_bridge.sh'
+    alias sim='/opt/drone_scripts/start_sim.sh'
+    alias qgc='/opt/drone_scripts/start_qgc.sh'
+    alias doctor='/opt/drone_scripts/doctor.sh'
+fi

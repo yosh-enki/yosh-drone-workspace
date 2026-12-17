@@ -1,0 +1,138 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-shell:
+    name: Shell Syntax & ShellCheck
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check bash syntax
+        run: |
+          bash -n \
+            drone \
+            scripts/lib/common.sh \
+            scripts/setup-host.sh \
+            scripts/build-images.sh \
+            scripts/push-images.sh \
+            docker/entrypoint.sh \
+            docker/bashrc.drone \
+            docker/container_scripts/*.sh \
+            tests/*.sh
+
+      - name: Run ShellCheck
+        run: |
+          shellcheck -S warning \
+            drone \
+            scripts/lib/common.sh \
+            scripts/setup-host.sh \
+            scripts/build-images.sh \
+            scripts/push-images.sh \
+            docker/entrypoint.sh \
+            docker/bashrc.drone \
+            docker/container_scripts/*.sh \
+            tests/*.sh
+
+  lint-docker-and-config:
+    name: Dockerfile, Compose & Config Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Lint Dockerfiles with Hadolint
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: docker/Dockerfile.base
+          config: .hadolint.yaml
+
+      - name: Lint Dockerfile.cv with Hadolint
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: docker/Dockerfile.cv
+          config: .hadolint.yaml
+
+      - name: Validate Docker Compose schema
+        run: docker compose -f compose.yaml config -q
+
+      - name: Validate JSON, YAML, and XML/SDF files
+        run: |
+          python3 -m json.tool .devcontainer/devcontainer.json >/dev/null
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          import yaml
+
+          yaml_files = [
+              "compose.yaml",
+              "docker/container_scripts/ros_gz_bridge.yaml",
+              ".hadolint.yaml",
+              ".github/workflows/ci.yml",
+          ] + sorted(glob.glob(".github/ISSUE_TEMPLATE/*.yml"))
+
+          for path in yaml_files:
+              with open(path, encoding="utf-8") as fh:
+                  yaml.safe_load(fh)
+              print(f"YAML OK: {path}")
+
+          xml_files = sorted(glob.glob("sim/worlds/*.sdf")) + sorted(
+              glob.glob("ros2_ws/src/*/package.xml")
+          )
+          for path in xml_files:
+              root = ET.parse(path).getroot()
+              if path.endswith(".sdf"):
+                  world = root.find("world")
+                  expected_name = path.rsplit("/", 1)[-1][:-4]
+                  assert world is not None, f"Missing <world> in {path}"
+                  assert world.attrib.get("name") == expected_name, (
+                      f"{path}: <world name='{world.attrib.get('name')}'> != '{expected_name}'"
+                  )
+              print(f"XML OK: {path}")
+          PY
+
+  test-python:
+    name: Python Compile & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compile-check Python sources
+        run: |
+          python3 -m py_compile \
+            ros2_ws/src/drone_cv_starter/drone_cv_starter/*.py \
+            ros2_ws/src/drone_cv_starter/launch/*.py \
+            ros2_ws/src/drone_cv_starter/setup.py \
+            ros2_ws/src/drone_cv_starter/test/*.py
+
+      - name: Run drone_cv_starter unit tests
+        run: python3 -m unittest discover -s ros2_ws/src/drone_cv_starter/test -v
+
+  test-cli-and-scripts:
+    name: CLI & Maintainer Scripts Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run CLI and scripts test suite
+        run: ./tests/test_cli_and_scripts.sh

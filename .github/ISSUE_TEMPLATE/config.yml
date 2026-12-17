@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Getting Started Guide
+    url: https://github.com/yosh-enki/yosh-drone-workspace/blob/main/docs/getting-started.md
+    about: Setup instructions, daily CLI workflow, and VS Code Dev Containers guide.
+  - name: Troubleshooting & Hardware Passthrough
+    url: https://github.com/yosh-enki/yosh-drone-workspace/blob/main/docs/troubleshooting.md
+    about: Check common Wayland GUI, NVIDIA GPU, DRI permissions, and ROS 2 fixes before opening an issue.
