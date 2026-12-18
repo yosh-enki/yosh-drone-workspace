@@ -81,7 +81,7 @@ ros2 launch drone_cv_starter monitor.launch.py
 
 `./drone` จะพิมพ์คำสั่งจริงและส่งต่อไปยัง `docker compose` (service `drone`, container `${CONTAINER_NAME:-yosh-drone-dev}`) จึงใช้งาน `docker compose` และ `.devcontainer/` ได้โดยตรง
 
-## เวอร์ชันซอฟต์แวร์หลัก (`v0.1.0`)
+## เวอร์ชันซอฟต์แวร์หลัก (`v0.1.1`)
 
 | ส่วนประกอบ | เวอร์ชัน / รายละเอียด |
 |---|---|
@@ -129,5 +129,5 @@ ros2 launch drone_cv_starter monitor.launch.py
 | [Troubleshooting](docs/troubleshooting.md) | แก้ปัญหา Wayland/X11 GUI, สิทธิ์ DRI, ไดรเวอร์ CUDA, `ROS_DOMAIN_ID` และต่อฮาร์ดแวร์จริง |
 | [Releasing](docs/releasing.md) | ขั้นตอน build, tag, smoke-test และ push อิมเมจสำหรับผู้ดูแลโปรเจกต์ |
 | [Contributing](CONTRIBUTING.md) | ชุดทดสอบที่ต้องรันก่อน PR, มาตรฐานโค้ด และข้อกำหนดการอัปเกรด stack |
-| [Changelog](CHANGELOG.md) | ประวัติการเปลี่ยนแปลง (`0.1.0`) |
+| [Changelog](CHANGELOG.md) | ประวัติการเปลี่ยนแปลง (`0.1.1`) |
 | [Security Policy](SECURITY.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [License](LICENSE) | นโยบายความปลอดภัย, แนวปฏิบัติชุมชน และ MIT License |

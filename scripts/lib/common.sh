@@ -5,7 +5,7 @@ DEFAULT_IMAGE_REGISTRY="ghcr.io/yosh-enki"
 DEFAULT_IMAGE_TAG="jazzy-cuda"
 DEFAULT_CUDA_IMAGE="nvidia/cuda:13.0.3-cudnn-devel-ubuntu24.04"
 DEFAULT_PYTORCH_INDEX_URL="https://download.pytorch.org/whl/cu130"
-DEFAULT_WORKSPACE_VERSION="0.1.0"
+DEFAULT_WORKSPACE_VERSION="0.1.1"
 
 log_info() {
   printf '[%s] %s\n' "${LOG_PREFIX:-scripts}" "$*"

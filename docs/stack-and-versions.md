@@ -3,7 +3,7 @@
 Every version in `yosh-drone-workspace` is explicitly pinned and verified for
 ABI, protocol, and driver compatibility.
 
-## Default Stack (`v0.1.0`)
+## Default Stack (`v0.1.1`)
 
 | Component | Version / Pin | Notes |
 |---|---|---|

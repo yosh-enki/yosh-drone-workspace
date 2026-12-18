@@ -5,6 +5,18 @@ All notable changes to `yosh-drone-workspace` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-18
+
+### Fixed
+- Forward optional `TORCH_VERSION`, `TORCHVISION_VERSION`, and `ONNXRUNTIME_GPU_VERSION` overrides from `.env` and caller environment into `docker/Dockerfile.cv` via `scripts/lib/common.sh` and `scripts/build-images.sh` (with caller env > `.env` precedence), and align CUDA 12.8 build examples in `docs/stack-and-versions.md` and `scripts/build-images.sh`.
+- Satisfy Hadolint CI checks for parameterized `FROM` directives in `docker/Dockerfile.base` / `docker/Dockerfile.cv` and dynamic container `source` paths in `.hadolint.yaml`.
+- Fix `CONTRIBUTING.md` link in `.github/PULL_REQUEST_TEMPLATE.md` so it resolves reliably from both `.github/` and pull request descriptions.
+- Resolve `start_qgc.sh` via `${SCRIPT_DIR}` consistently with `start_bridge.sh` in `docker/container_scripts/start_sim.sh`.
+
+### Changed
+- Upgrade GitHub Actions workflow steps in `.github/workflows/ci.yml` to `actions/checkout@v7` and `actions/setup-python@v7` to eliminate Node.js 20 deprecation warnings.
+- Add host CLI test coverage (#17 in `tests/test_cli_and_scripts.sh`) verifying optional CV version build-arg forwarding and env precedence.
+
 ## [0.1.0] - 2026-12-18
 
 ### Added

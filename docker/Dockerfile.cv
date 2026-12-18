@@ -12,7 +12,7 @@ ARG ONNXRUNTIME_GPU_VERSION=1.32.0
 ARG OPENCV_HEADLESS_VERSION=4.11.0.86
 ARG SCIPY_VERSION=1.17.1
 ARG MATPLOTLIB_VERSION=3.11.2
-ARG IMAGE_VERSION=0.1.0
+ARG IMAGE_VERSION=0.1.1
 
 LABEL org.opencontainers.image.title="yosh-drone-cv" \
       org.opencontainers.image.description="yosh-drone-base + pinned CUDA 13.0 PyTorch, Ultralytics, ONNX Runtime GPU, OpenCV (ROS 2 Jazzy cv_bridge compatible)" \

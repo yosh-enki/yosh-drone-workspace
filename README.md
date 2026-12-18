@@ -81,7 +81,7 @@ ros2 launch drone_cv_starter monitor.launch.py
 
 `./drone` prints and delegates to `docker compose` (service `drone`, container `${CONTAINER_NAME:-yosh-drone-dev}`), so standard `docker compose` commands and `.devcontainer/` work directly alongside it.
 
-## Pinned Stack (`v0.1.0`)
+## Pinned Stack (`v0.1.1`)
 
 | Component | Version / Detail |
 |---|---|
@@ -129,5 +129,5 @@ ros2 launch drone_cv_starter monitor.launch.py
 | [Troubleshooting](docs/troubleshooting.md) | Wayland/X11 GUI, DRI permissions, CUDA driver mismatches, `ROS_DOMAIN_ID`, hardware passthrough |
 | [Releasing](docs/releasing.md) | Maintainer build, tag, smoke-test, and registry push guide |
 | [Contributing](CONTRIBUTING.md) | Local verification checks, coding conventions, and PR checklist |
-| [Changelog](CHANGELOG.md) | Version history (`0.1.0`) |
+| [Changelog](CHANGELOG.md) | Version history (`0.1.1`) |
 | [Security Policy](SECURITY.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [License](LICENSE) | Governance and MIT License |
