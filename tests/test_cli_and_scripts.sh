@@ -621,6 +621,40 @@ else
   fail "start_xrce.sh invocation mismatch"
 fi
 
+# -----------------------------------------------------------------------------
+# 17. build-images.sh forwards optional CV version overrides and respects precedence
+# -----------------------------------------------------------------------------
+cv_override_default="$("${REPO_ROOT}/scripts/build-images.sh" --dry-run --cv-only)"
+cv_override_env="$(TORCH_VERSION=2.11.0 TORCHVISION_VERSION=0.26.0 ONNXRUNTIME_GPU_VERSION=1.26.0 \
+  "${REPO_ROOT}/scripts/build-images.sh" --dry-run --cv-only)"
+
+FAKE_BUILD_REPO="${TMP_DIR}/fake-build-repo"
+mkdir -p "${FAKE_BUILD_REPO}/scripts/lib" "${FAKE_BUILD_REPO}/docker"
+cp "${REPO_ROOT}/scripts/build-images.sh" "${FAKE_BUILD_REPO}/scripts/build-images.sh"
+cp "${REPO_ROOT}/scripts/lib/common.sh" "${FAKE_BUILD_REPO}/scripts/lib/common.sh"
+cp "${REPO_ROOT}/VERSION" "${FAKE_BUILD_REPO}/VERSION"
+chmod +x "${FAKE_BUILD_REPO}/scripts/build-images.sh"
+cat > "${FAKE_BUILD_REPO}/.env" <<'EOF'
+TORCH_VERSION=2.10.0
+TORCHVISION_VERSION=0.25.0
+ONNXRUNTIME_GPU_VERSION=1.25.0
+EOF
+
+cv_override_dotenv="$("${FAKE_BUILD_REPO}/scripts/build-images.sh" --dry-run --cv-only)"
+cv_override_caller="$(TORCH_VERSION=2.11.0 "${FAKE_BUILD_REPO}/scripts/build-images.sh" --dry-run --cv-only)"
+
+if [[ "${cv_override_default}" != *"TORCH_VERSION="* ]] \
+  && [[ "${cv_override_default}" != *"TORCHVISION_VERSION="* ]] \
+  && [[ "${cv_override_default}" != *"ONNXRUNTIME_GPU_VERSION="* ]] \
+  && assert_contains "${cv_override_env}" "TORCH_VERSION=2.11.0" "build forwards TORCH_VERSION" \
+  && assert_contains "${cv_override_env}" "TORCHVISION_VERSION=0.26.0" "build forwards TORCHVISION_VERSION" \
+  && assert_contains "${cv_override_env}" "ONNXRUNTIME_GPU_VERSION=1.26.0" "build forwards ONNXRUNTIME_GPU_VERSION" \
+  && assert_contains "${cv_override_dotenv}" "TORCH_VERSION=2.10.0" ".env TORCH_VERSION respected" \
+  && assert_contains "${cv_override_caller}" "TORCH_VERSION=2.11.0" "caller env TORCH_VERSION overrides .env" \
+  && assert_contains "${cv_override_caller}" "TORCHVISION_VERSION=0.25.0" ".env TORCHVISION_VERSION preserved"; then
+  pass "build-images.sh forwards optional CV version overrides with env > .env precedence"
+fi
+
 printf -- '--------------------------------------------\n'
 printf 'CLI & Scripts Test Summary: %d passed, %d failed\n' "${PASS_COUNT}" "${FAIL_COUNT}"
 

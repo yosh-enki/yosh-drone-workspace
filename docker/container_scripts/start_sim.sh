@@ -82,6 +82,7 @@ done
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BRIDGE_SCRIPT="${SCRIPT_DIR}/start_bridge.sh"
+QGC_SCRIPT="${SCRIPT_DIR}/start_qgc.sh"
 
 MODEL_NAME="${VEHICLE#gz_}"
 PX4_INSTANCE="${PX4_INSTANCE:-0}"
@@ -212,7 +213,7 @@ CHILD_PIDS+=($!)
 # 3. Optional QGroundControl
 if [[ "${LAUNCH_QGC}" -eq 1 ]]; then
     echo "[sim] Launching QGroundControl..."
-    /opt/drone_scripts/start_qgc.sh &
+    "${QGC_SCRIPT}" &
     CHILD_PIDS+=($!)
 fi
 

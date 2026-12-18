@@ -50,9 +50,12 @@ Examples:
   ./scripts/build-images.sh
   ./scripts/build-images.sh --cv-only
   ./scripts/build-images.sh --tag v0.1.0 --extra-tag jazzy-cuda
-  # Driver 570.x fallback (CUDA 12.8 + cu128; also override TORCH/ONNXRUNTIME build args if needed):
+  # Driver 570.x fallback (CUDA 12.8 + cu128):
   CUDA_IMAGE=nvidia/cuda:12.8.1-cudnn-devel-ubuntu24.04 \
     PYTORCH_INDEX_URL=https://download.pytorch.org/whl/cu128 \
+    TORCH_VERSION=2.11.0 \
+    TORCHVISION_VERSION=0.26.0 \
+    ONNXRUNTIME_GPU_VERSION=1.26.0 \
     ./scripts/build-images.sh --tag jazzy-cu128
 EOF
 }
@@ -145,6 +148,15 @@ main() {
   if [ -n "${CLI_EXTRA_TAG}" ]; then
     log_info "  EXTRA_TAG:         ${CLI_EXTRA_TAG}"
   fi
+  if [ -n "${TORCH_VERSION:-}" ]; then
+    log_info "  TORCH_VERSION:     ${TORCH_VERSION}"
+  fi
+  if [ -n "${TORCHVISION_VERSION:-}" ]; then
+    log_info "  TORCHVISION_VERSION: ${TORCHVISION_VERSION}"
+  fi
+  if [ -n "${ONNXRUNTIME_GPU_VERSION:-}" ]; then
+    log_info "  ONNXRUNTIME_GPU_VERSION: ${ONNXRUNTIME_GPU_VERSION}"
+  fi
 
   if [ "${BUILD_BASE}" -eq 1 ]; then
     local base_tags=(-t "${BASE_IMAGE}")
@@ -168,13 +180,26 @@ main() {
       cv_tags+=(-t "${IMAGE_REGISTRY}/yosh-drone-cv:${CLI_EXTRA_TAG}")
     fi
 
+    local cv_build_args=(
+      --build-arg "BASE_IMAGE=${BASE_IMAGE}"
+      --build-arg "PYTORCH_INDEX_URL=${PYTORCH_INDEX_URL}"
+      --build-arg "IMAGE_VERSION=${IMAGE_VERSION}"
+    )
+    if [ -n "${TORCH_VERSION:-}" ]; then
+      cv_build_args+=(--build-arg "TORCH_VERSION=${TORCH_VERSION}")
+    fi
+    if [ -n "${TORCHVISION_VERSION:-}" ]; then
+      cv_build_args+=(--build-arg "TORCHVISION_VERSION=${TORCHVISION_VERSION}")
+    fi
+    if [ -n "${ONNXRUNTIME_GPU_VERSION:-}" ]; then
+      cv_build_args+=(--build-arg "ONNXRUNTIME_GPU_VERSION=${ONNXRUNTIME_GPU_VERSION}")
+    fi
+
     log_info "Building CV/AI image (${DRONE_IMAGE}) from ${BASE_IMAGE}..."
     run_or_print "${docker_bin}" build \
       "${common_args[@]}" \
       -f "${DOCKER_CONTEXT}/Dockerfile.cv" \
-      --build-arg "BASE_IMAGE=${BASE_IMAGE}" \
-      --build-arg "PYTORCH_INDEX_URL=${PYTORCH_INDEX_URL}" \
-      --build-arg "IMAGE_VERSION=${IMAGE_VERSION}" \
+      "${cv_build_args[@]}" \
       "${cv_tags[@]}" \
       "${DOCKER_CONTEXT}"
   fi

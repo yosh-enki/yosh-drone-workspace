@@ -43,10 +43,12 @@ If your host NVIDIA driver is on the R570 branch (before R580), build with
 CUDA 12.8 and matching `cu128` wheels:
 
 ```bash
-./scripts/build-images.sh \
-  --cuda-image nvidia/cuda:12.8.1-cudnn-devel-ubuntu24.04 \
-  --pytorch-index https://download.pytorch.org/whl/cu128 \
-  --tag jazzy-cu128
+CUDA_IMAGE=nvidia/cuda:12.8.1-cudnn-devel-ubuntu24.04 \
+PYTORCH_INDEX_URL=https://download.pytorch.org/whl/cu128 \
+TORCH_VERSION=2.11.0 \
+TORCHVISION_VERSION=0.26.0 \
+ONNXRUNTIME_GPU_VERSION=1.26.0 \
+  ./scripts/build-images.sh --tag jazzy-cu128
 ```
 
 When building `Dockerfile.cv` directly for CUDA 12.8, also override:

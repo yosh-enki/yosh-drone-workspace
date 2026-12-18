@@ -20,6 +20,6 @@
 
 ## Checklist
 
-- [ ] Code follows repository conventions in [CONTRIBUTING.md](CONTRIBUTING.md)
+- [ ] Code follows repository conventions in [CONTRIBUTING.md](https://github.com/yosh-enki/yosh-drone-workspace/blob/main/CONTRIBUTING.md)
 - [ ] User-facing changes are reflected in both `README.md` and `README.th.md` (and `docs/` if applicable)
 - [ ] Stack changes preserve PX4 ↔ `px4_msgs` ↔ `MicroXRCEAgent` and CUDA ↔ PyTorch ↔ `numpy<2` compatibility

@@ -61,6 +61,9 @@ resolve_image_config() {
   local env_cuda_image="${CUDA_IMAGE:-}"
   local env_pytorch_index="${PYTORCH_INDEX_URL:-}"
   local env_image_version="${IMAGE_VERSION:-}"
+  local env_torch_version="${TORCH_VERSION:-}"
+  local env_torchvision_version="${TORCHVISION_VERSION:-}"
+  local env_onnxruntime_gpu_version="${ONNXRUNTIME_GPU_VERSION:-}"
 
   if [ -f "${env_file}" ]; then
     log_info "Loading defaults from ${env_file}"
@@ -70,13 +73,20 @@ resolve_image_config() {
     set +a
   fi
 
-  [ -n "${env_registry}" ]      && IMAGE_REGISTRY="${env_registry}"
-  [ -n "${env_tag}" ]           && IMAGE_TAG="${env_tag}"
-  [ -n "${env_cuda_image}" ]    && CUDA_IMAGE="${env_cuda_image}"
-  [ -n "${env_pytorch_index}" ] && PYTORCH_INDEX_URL="${env_pytorch_index}"
-  [ -n "${env_base_image}" ]    && BASE_IMAGE="${env_base_image}"
-  [ -n "${env_drone_image}" ]   && DRONE_IMAGE="${env_drone_image}"
-  [ -n "${env_image_version}" ] && IMAGE_VERSION="${env_image_version}"
+  [ -n "${env_registry}" ]                && IMAGE_REGISTRY="${env_registry}"
+  [ -n "${env_tag}" ]                     && IMAGE_TAG="${env_tag}"
+  [ -n "${env_cuda_image}" ]              && CUDA_IMAGE="${env_cuda_image}"
+  [ -n "${env_pytorch_index}" ]           && PYTORCH_INDEX_URL="${env_pytorch_index}"
+  [ -n "${env_base_image}" ]              && BASE_IMAGE="${env_base_image}"
+  [ -n "${env_drone_image}" ]             && DRONE_IMAGE="${env_drone_image}"
+  [ -n "${env_image_version}" ]           && IMAGE_VERSION="${env_image_version}"
+  [ -n "${env_torch_version}" ]           && TORCH_VERSION="${env_torch_version}"
+  [ -n "${env_torchvision_version}" ]     && TORCHVISION_VERSION="${env_torchvision_version}"
+  [ -n "${env_onnxruntime_gpu_version}" ] && ONNXRUNTIME_GPU_VERSION="${env_onnxruntime_gpu_version}"
+
+  TORCH_VERSION="${TORCH_VERSION:-}"
+  TORCHVISION_VERSION="${TORCHVISION_VERSION:-}"
+  ONNXRUNTIME_GPU_VERSION="${ONNXRUNTIME_GPU_VERSION:-}"
 
   IMAGE_REGISTRY="${CLI_REGISTRY:-${IMAGE_REGISTRY:-${DEFAULT_IMAGE_REGISTRY}}}"
   IMAGE_TAG="${CLI_TAG:-${IMAGE_TAG:-${DEFAULT_IMAGE_TAG}}}"
